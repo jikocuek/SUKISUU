@@ -1,0 +1,56 @@
+name: Build APK (non-root / Shizuku)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main", "master" ]
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: manager
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Android SDK components
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37" "build-tools;37.0.0" "ndk;29.0.14206865" "cmake;3.22.1"
+
+      - name: Generate signing key
+        run: |
+          keytool -genkeypair -alias finasu -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass finasu123 -keypass finasu123 \
+            -dname "CN=FinaSU" -keystore "$GITHUB_WORKSPACE/manager/ci-key.jks"
+          {
+            echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/manager/ci-key.jks"
+            echo "KEYSTORE_PASSWORD=finasu123"
+            echo "KEY_ALIAS=finasu"
+            echo "KEY_PASSWORD=finasu123"
+          } >> gradle.properties
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build release APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: FinaSU-shizuku-apk
+          path: manager/app/build/outputs/apk/release/*.apk
